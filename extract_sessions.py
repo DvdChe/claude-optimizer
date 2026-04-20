@@ -185,7 +185,7 @@ def build_output(project_sessions, period, summary_only):
             turns = session["turns"]
             totals = compute_totals(turns)
             metrics = compute_session_metrics(turns)
-            total_warnings += session.pop("_warnings", 0)
+            total_warnings += session.get("_warnings", 0)
 
             session_out = {
                 "session_id": session["session_id"],
@@ -241,12 +241,10 @@ def build_output(project_sessions, period, summary_only):
         if global_totals["sessions"] > 0 else 0.0
     )
 
-    if total_warnings:
-        print(f"Warning: {total_warnings} malformed JSONL lines skipped", file=sys.stderr)
-
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "period": period,
         "totals": global_totals,
         "projects": projects_out,
+        "_warnings": total_warnings,
     }
