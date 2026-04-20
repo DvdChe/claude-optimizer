@@ -135,9 +135,9 @@ def compute_session_metrics(turns):
     total_cache_read = sum(t["cache_read_input_tokens"] for t in turns)
     cache_hit_rate = total_cache_read / total_denom if total_denom > 0 else 0.0
 
-    first_input = turns[0]["input_tokens"]
-    last_input = turns[-1]["input_tokens"]
-    context_growth_ratio = (last_input / first_input) if first_input > 0 else 1.0
+    first_total = turns[0]["input_tokens"] + turns[0]["cache_read_input_tokens"]
+    last_total = turns[-1]["input_tokens"] + turns[-1]["cache_read_input_tokens"]
+    context_growth_ratio = (last_total / first_total) if first_total > 0 else 1.0
 
     avg_tool_calls = sum(t["tool_call_count"] for t in turns) / len(turns)
     thinking_turns = sum(1 for t in turns if t["has_thinking"])
@@ -151,8 +151,11 @@ def compute_session_metrics(turns):
 
 
 def walk_projects(base_dir, project_filter):
+    base = Path(base_dir)
+    if not base.is_dir():
+        return []
     results = []
-    for project_dir in sorted(Path(base_dir).iterdir()):
+    for project_dir in sorted(base.iterdir()):
         if not project_dir.is_dir():
             continue
         if project_filter and project_filter not in project_dir.name:

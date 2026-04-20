@@ -135,8 +135,8 @@ def test_compute_metrics_cache_hit_rate():
 
 def test_compute_metrics_context_growth():
     m = compute_session_metrics(_TURNS)
-    # last_input/first_input = 50/100 = 0.5
-    assert m["context_growth_ratio"] == 0.5
+    # total context: (input+cache_read): first=(100+0)=100, last=(50+4800)=4850
+    assert m["context_growth_ratio"] == round(4850 / 100, 2)
 
 
 def test_compute_metrics_avg_tool_calls():
@@ -197,4 +197,9 @@ def test_walk_projects_filter_by_name():
 
 def test_walk_projects_filter_no_match():
     results = walk_projects(FIXTURES, project_filter="nonexistent")
+    assert results == []
+
+
+def test_walk_projects_nonexistent_dir(tmp_path):
+    results = walk_projects(tmp_path / "does_not_exist", project_filter=None)
     assert results == []
