@@ -71,3 +71,130 @@ def test_parse_session_skips_malformed_lines(tmp_path):
     assert session is not None
     assert len(session["turns"]) == 1
     assert session["_warnings"] == 1
+
+
+from datetime import datetime, timezone
+from extract_sessions import is_session_in_range
+
+_FROM = datetime(2026, 4, 15, tzinfo=timezone.utc)
+_TO   = datetime(2026, 4, 20, tzinfo=timezone.utc)
+
+
+def test_session_in_range():
+    assert is_session_in_range({"started_at": "2026-04-18T10:00:00.000Z"}, _FROM, _TO) is True
+
+
+def test_session_before_range():
+    assert is_session_in_range({"started_at": "2026-04-01T09:00:00.000Z"}, _FROM, _TO) is False
+
+
+def test_session_after_range():
+    assert is_session_in_range({"started_at": "2026-04-21T09:00:00.000Z"}, _FROM, _TO) is False
+
+
+def test_session_on_lower_boundary():
+    assert is_session_in_range({"started_at": "2026-04-15T00:00:00.000Z"}, _FROM, _TO) is True
+
+
+def test_session_missing_timestamp():
+    assert is_session_in_range({"started_at": None}, _FROM, _TO) is False
+
+
+from extract_sessions import compute_totals, compute_session_metrics
+
+_TURNS = [
+    {
+        "turn_index": 0, "timestamp": "", "model": "",
+        "input_tokens": 100, "cache_creation_input_tokens": 5000,
+        "cache_read_input_tokens": 0, "output_tokens": 200,
+        "user_chars": 24, "tool_call_count": 1, "has_thinking": False,
+    },
+    {
+        "turn_index": 1, "timestamp": "", "model": "",
+        "input_tokens": 50, "cache_creation_input_tokens": 200,
+        "cache_read_input_tokens": 4800, "output_tokens": 150,
+        "user_chars": 18, "tool_call_count": 0, "has_thinking": True,
+    },
+]
+
+
+def test_compute_totals_sums():
+    t = compute_totals(_TURNS)
+    assert t["input_tokens"] == 150
+    assert t["cache_creation_input_tokens"] == 5200
+    assert t["cache_read_input_tokens"] == 4800
+    assert t["output_tokens"] == 350
+    assert t["turns"] == 2
+
+
+def test_compute_metrics_cache_hit_rate():
+    m = compute_session_metrics(_TURNS)
+    # cache_read=4800, total denom=(100+5000+0)+(50+200+4800)=10150
+    assert m["cache_hit_rate"] == round(4800 / 10150, 4)
+
+
+def test_compute_metrics_context_growth():
+    m = compute_session_metrics(_TURNS)
+    # last_input/first_input = 50/100 = 0.5
+    assert m["context_growth_ratio"] == 0.5
+
+
+def test_compute_metrics_avg_tool_calls():
+    m = compute_session_metrics(_TURNS)
+    assert m["avg_tool_calls_per_turn"] == 0.5
+
+
+def test_compute_metrics_thinking_turns():
+    m = compute_session_metrics(_TURNS)
+    assert m["thinking_turns"] == 1
+
+
+def test_compute_metrics_zero_division():
+    turns = [{
+        "turn_index": 0, "timestamp": "", "model": "",
+        "input_tokens": 0, "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0, "output_tokens": 0,
+        "user_chars": 0, "tool_call_count": 0, "has_thinking": False,
+    }]
+    m = compute_session_metrics(turns)
+    assert m["cache_hit_rate"] == 0.0
+    assert m["context_growth_ratio"] == 1.0
+
+
+def test_compute_metrics_empty_turns():
+    m = compute_session_metrics([])
+    assert m == {
+        "cache_hit_rate": 0.0,
+        "context_growth_ratio": 1.0,
+        "avg_tool_calls_per_turn": 0.0,
+        "thinking_turns": 0,
+    }
+
+
+from extract_sessions import walk_projects
+
+
+def test_walk_projects_finds_all():
+    results = walk_projects(FIXTURES, project_filter=None)
+    names = [r[0] for r in results]
+    assert "project_alpha" in names
+    assert "project_beta" in names
+
+
+def test_walk_projects_finds_jsonl_files():
+    results = walk_projects(FIXTURES, project_filter=None)
+    alpha = next(r for r in results if r[0] == "project_alpha")
+    file_names = [f.name for f in alpha[2]]
+    assert "session_recent.jsonl" in file_names
+    assert "session_old.jsonl" in file_names
+
+
+def test_walk_projects_filter_by_name():
+    results = walk_projects(FIXTURES, project_filter="beta")
+    assert len(results) == 1
+    assert results[0][0] == "project_beta"
+
+
+def test_walk_projects_filter_no_match():
+    results = walk_projects(FIXTURES, project_filter="nonexistent")
+    assert results == []

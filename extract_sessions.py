@@ -100,3 +100,64 @@ def parse_session(filepath):
         "_warnings": warnings,
         "turns": turns,
     }
+
+
+def is_session_in_range(session, from_dt, to_dt):
+    ts = _parse_ts(session.get("started_at") or "")
+    if ts is None:
+        return False
+    return from_dt <= ts <= to_dt
+
+
+def compute_totals(turns):
+    return {
+        "input_tokens": sum(t["input_tokens"] for t in turns),
+        "cache_creation_input_tokens": sum(t["cache_creation_input_tokens"] for t in turns),
+        "cache_read_input_tokens": sum(t["cache_read_input_tokens"] for t in turns),
+        "output_tokens": sum(t["output_tokens"] for t in turns),
+        "turns": len(turns),
+    }
+
+
+def compute_session_metrics(turns):
+    if not turns:
+        return {
+            "cache_hit_rate": 0.0,
+            "context_growth_ratio": 1.0,
+            "avg_tool_calls_per_turn": 0.0,
+            "thinking_turns": 0,
+        }
+
+    total_denom = sum(
+        t["input_tokens"] + t["cache_creation_input_tokens"] + t["cache_read_input_tokens"]
+        for t in turns
+    )
+    total_cache_read = sum(t["cache_read_input_tokens"] for t in turns)
+    cache_hit_rate = total_cache_read / total_denom if total_denom > 0 else 0.0
+
+    first_input = turns[0]["input_tokens"]
+    last_input = turns[-1]["input_tokens"]
+    context_growth_ratio = (last_input / first_input) if first_input > 0 else 1.0
+
+    avg_tool_calls = sum(t["tool_call_count"] for t in turns) / len(turns)
+    thinking_turns = sum(1 for t in turns if t["has_thinking"])
+
+    return {
+        "cache_hit_rate": round(cache_hit_rate, 4),
+        "context_growth_ratio": round(context_growth_ratio, 2),
+        "avg_tool_calls_per_turn": round(avg_tool_calls, 2),
+        "thinking_turns": thinking_turns,
+    }
+
+
+def walk_projects(base_dir, project_filter):
+    results = []
+    for project_dir in sorted(Path(base_dir).iterdir()):
+        if not project_dir.is_dir():
+            continue
+        if project_filter and project_filter not in project_dir.name:
+            continue
+        jsonl_files = sorted(project_dir.glob("*.jsonl"))
+        if jsonl_files:
+            results.append((project_dir.name, project_dir, jsonl_files))
+    return results
