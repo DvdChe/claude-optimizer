@@ -9,11 +9,11 @@ PROJECTS_DIR = Path.home() / ".claude" / "projects"
 
 
 def _parse_ts(ts):
-    if not ts:
+    if not ts or not isinstance(ts, str):
         return None
     try:
         return datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    except ValueError:
+    except (ValueError, AttributeError):
         return None
 
 
@@ -44,7 +44,7 @@ def parse_session(filepath):
                     session_id = obj.get("sessionId") or Path(filepath).stem
                     entrypoint = obj.get("entrypoint", "unknown")
                     first_user_ts = obj.get("timestamp", "")
-                content = obj.get("message", {}).get("content", [])
+                content = (obj.get("message") or {}).get("content", [])
                 if isinstance(content, list):
                     pending_user_chars += sum(
                         len(c.get("text", ""))
@@ -55,7 +55,7 @@ def parse_session(filepath):
                     pending_user_chars += len(content)
 
             elif record_type == "assistant":
-                msg = obj.get("message", {})
+                msg = obj.get("message") or {}
                 usage = msg.get("usage", {})
                 content = msg.get("content", [])
                 if not isinstance(content, list):
@@ -96,7 +96,7 @@ def parse_session(filepath):
         "ai_title": ai_title,
         "started_at": first_user_ts,
         "entrypoint": entrypoint,
-        "model": turns[-1]["model"],
+        "model": turns[-1]["model"],  # last turn wins if model changed mid-session
         "_warnings": warnings,
         "turns": turns,
     }
