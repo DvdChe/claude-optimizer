@@ -203,3 +203,59 @@ def test_walk_projects_filter_no_match():
 def test_walk_projects_nonexistent_dir(tmp_path):
     results = walk_projects(tmp_path / "does_not_exist", project_filter=None)
     assert results == []
+
+
+from extract_sessions import build_output, parse_session
+
+_PERIOD = {"from": "2026-04-15", "to": "2026-04-20"}
+
+
+def _alpha_project_sessions():
+    session = parse_session(FIXTURES / "project_alpha" / "session_recent.jsonl")
+    return [("project_alpha", FIXTURES / "project_alpha", [session])]
+
+
+def test_build_output_top_level_structure():
+    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
+    assert "generated_at" in out
+    assert out["period"] == _PERIOD
+    assert "totals" in out
+    assert "projects" in out
+    assert len(out["projects"]) == 1
+
+
+def test_build_output_global_totals():
+    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
+    t = out["totals"]
+    assert t["input_tokens"] == 150
+    assert t["cache_creation_input_tokens"] == 5200
+    assert t["cache_read_input_tokens"] == 4800
+    assert t["output_tokens"] == 350
+    assert t["turns"] == 2
+    assert t["sessions"] == 1
+    assert "cache_hit_rate" in t
+    assert "avg_turns_per_session" in t
+
+
+def test_build_output_includes_turns_by_default():
+    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
+    session = out["projects"][0]["sessions"][0]
+    assert "turns" in session
+    assert len(session["turns"]) == 2
+
+
+def test_build_output_summary_only_omits_turns():
+    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=True)
+    session = out["projects"][0]["sessions"][0]
+    assert "turns" not in session
+
+
+def test_build_output_session_has_metrics():
+    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
+    session = out["projects"][0]["sessions"][0]
+    assert "metrics" in session
+    m = session["metrics"]
+    assert "cache_hit_rate" in m
+    assert "context_growth_ratio" in m
+    assert "avg_tool_calls_per_turn" in m
+    assert "thinking_turns" in m

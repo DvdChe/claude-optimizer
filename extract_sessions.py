@@ -164,3 +164,89 @@ def walk_projects(base_dir, project_filter):
         if jsonl_files:
             results.append((project_dir.name, project_dir, jsonl_files))
     return results
+
+
+def build_output(project_sessions, period, summary_only):
+    global_totals = {k: 0 for k in (
+        "input_tokens", "cache_creation_input_tokens",
+        "cache_read_input_tokens", "output_tokens", "turns", "sessions"
+    )}
+    projects_out = []
+    total_warnings = 0
+
+    for project_name, project_path, sessions in project_sessions:
+        proj_totals = {k: 0 for k in (
+            "input_tokens", "cache_creation_input_tokens",
+            "cache_read_input_tokens", "output_tokens", "turns", "sessions"
+        )}
+        sessions_out = []
+
+        for session in sessions:
+            turns = session["turns"]
+            totals = compute_totals(turns)
+            metrics = compute_session_metrics(turns)
+            total_warnings += session.pop("_warnings", 0)
+
+            session_out = {
+                "session_id": session["session_id"],
+                "ai_title": session["ai_title"],
+                "started_at": session["started_at"],
+                "entrypoint": session["entrypoint"],
+                "model": session["model"],
+                "totals": totals,
+                "metrics": metrics,
+            }
+            if not summary_only:
+                session_out["turns"] = turns
+            sessions_out.append(session_out)
+
+            for k in ("input_tokens", "cache_creation_input_tokens",
+                      "cache_read_input_tokens", "output_tokens"):
+                proj_totals[k] += totals[k]
+            proj_totals["turns"] += totals["turns"]
+            proj_totals["sessions"] += 1
+
+        proj_denom = (proj_totals["input_tokens"]
+                      + proj_totals["cache_creation_input_tokens"]
+                      + proj_totals["cache_read_input_tokens"])
+        proj_totals["cache_hit_rate"] = (
+            round(proj_totals["cache_read_input_tokens"] / proj_denom, 4)
+            if proj_denom > 0 else 0.0
+        )
+        proj_totals["avg_turns_per_session"] = (
+            round(proj_totals["turns"] / proj_totals["sessions"], 2)
+            if proj_totals["sessions"] > 0 else 0.0
+        )
+
+        projects_out.append({
+            "name": project_name,
+            "path": str(project_path),
+            "totals": proj_totals,
+            "sessions": sessions_out,
+        })
+
+        for k in ("input_tokens", "cache_creation_input_tokens",
+                  "cache_read_input_tokens", "output_tokens", "turns", "sessions"):
+            global_totals[k] += proj_totals[k]
+
+    g_denom = (global_totals["input_tokens"]
+               + global_totals["cache_creation_input_tokens"]
+               + global_totals["cache_read_input_tokens"])
+    global_totals["cache_hit_rate"] = (
+        round(global_totals["cache_read_input_tokens"] / g_denom, 4)
+        if g_denom > 0 else 0.0
+    )
+    global_totals["avg_turns_per_session"] = (
+        round(global_totals["turns"] / global_totals["sessions"], 2)
+        if global_totals["sessions"] > 0 else 0.0
+    )
+
+    if total_warnings:
+        print(f"Warning: {total_warnings} malformed JSONL lines skipped", file=sys.stderr)
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "period": period,
+        "totals": global_totals,
+        "projects": projects_out,
+    }
