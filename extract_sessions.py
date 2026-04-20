@@ -246,8 +246,7 @@ def build_output(project_sessions, period, summary_only):
         "period": period,
         "totals": global_totals,
         "projects": projects_out,
-        "_warnings": total_warnings,
-    }
+    }, total_warnings
 
 
 def main():
@@ -303,9 +302,8 @@ def main():
         if sessions:
             project_sessions.append((project_name, project_path, sessions))
 
-    output = build_output(project_sessions, period, args.summary_only)
+    output, warnings = build_output(project_sessions, period, args.summary_only)
 
-    warnings = output.pop("_warnings", 0)
     if warnings:
         print(f"Warning: {warnings} malformed JSONL lines skipped", file=sys.stderr)
 

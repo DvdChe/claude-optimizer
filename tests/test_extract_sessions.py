@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from extract_sessions import parse_session
 
 FIXTURES = Path(__file__).parent / "fixtures"
+SCRIPT = Path(__file__).parent.parent / "extract_sessions.py"
 
 
 def test_fixtures_exist():
@@ -216,7 +217,7 @@ def _alpha_project_sessions():
 
 
 def test_build_output_top_level_structure():
-    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
+    out, _ = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
     assert "generated_at" in out
     assert out["period"] == _PERIOD
     assert "totals" in out
@@ -225,7 +226,7 @@ def test_build_output_top_level_structure():
 
 
 def test_build_output_global_totals():
-    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
+    out, _ = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
     t = out["totals"]
     assert t["input_tokens"] == 150
     assert t["cache_creation_input_tokens"] == 5200
@@ -238,20 +239,20 @@ def test_build_output_global_totals():
 
 
 def test_build_output_includes_turns_by_default():
-    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
+    out, _ = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
     session = out["projects"][0]["sessions"][0]
     assert "turns" in session
     assert len(session["turns"]) == 2
 
 
 def test_build_output_summary_only_omits_turns():
-    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=True)
+    out, _ = build_output(_alpha_project_sessions(), _PERIOD, summary_only=True)
     session = out["projects"][0]["sessions"][0]
     assert "turns" not in session
 
 
 def test_build_output_session_has_metrics():
-    out = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
+    out, _ = build_output(_alpha_project_sessions(), _PERIOD, summary_only=False)
     session = out["projects"][0]["sessions"][0]
     assert "metrics" in session
     m = session["metrics"]
@@ -268,7 +269,7 @@ import json as json_mod
 def test_cli_filters_by_date_and_project(tmp_path):
     result = subprocess.run(
         [
-            sys.executable, "extract_sessions.py",
+            sys.executable, str(SCRIPT),
             "--base-dir", str(FIXTURES),
             "--since", "2026-04-15",
             "--project", "alpha",
@@ -289,7 +290,7 @@ def test_cli_filters_by_date_and_project(tmp_path):
 def test_cli_summary_only_omits_turns(tmp_path):
     result = subprocess.run(
         [
-            sys.executable, "extract_sessions.py",
+            sys.executable, str(SCRIPT),
             "--base-dir", str(FIXTURES),
             "--since", "2026-04-15",
             "--summary-only",
@@ -307,7 +308,7 @@ def test_cli_summary_only_omits_turns(tmp_path):
 def test_cli_stdout_output():
     result = subprocess.run(
         [
-            sys.executable, "extract_sessions.py",
+            sys.executable, str(SCRIPT),
             "--base-dir", str(FIXTURES),
             "--days", "5",
         ],
