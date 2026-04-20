@@ -259,3 +259,62 @@ def test_build_output_session_has_metrics():
     assert "context_growth_ratio" in m
     assert "avg_tool_calls_per_turn" in m
     assert "thinking_turns" in m
+
+
+import subprocess
+import json as json_mod
+
+
+def test_cli_filters_by_date_and_project(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable, "extract_sessions.py",
+            "--base-dir", str(FIXTURES),
+            "--since", "2026-04-15",
+            "--project", "alpha",
+            "--out", str(tmp_path / "out.json"),
+        ],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    out = json_mod.loads((tmp_path / "out.json").read_text())
+    assert len(out["projects"]) == 1
+    assert out["projects"][0]["name"] == "project_alpha"
+    sessions = out["projects"][0]["sessions"]
+    assert len(sessions) == 1  # session_old (Apr 1) filtered out
+    assert sessions[0]["session_id"] == "session-recent"
+    assert "turns" in sessions[0]  # full detail by default
+
+
+def test_cli_summary_only_omits_turns(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable, "extract_sessions.py",
+            "--base-dir", str(FIXTURES),
+            "--since", "2026-04-15",
+            "--summary-only",
+            "--out", str(tmp_path / "out.json"),
+        ],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    out = json_mod.loads((tmp_path / "out.json").read_text())
+    for project in out["projects"]:
+        for session in project["sessions"]:
+            assert "turns" not in session
+
+
+def test_cli_stdout_output():
+    result = subprocess.run(
+        [
+            sys.executable, "extract_sessions.py",
+            "--base-dir", str(FIXTURES),
+            "--days", "5",
+        ],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    out = json_mod.loads(result.stdout)
+    assert "totals" in out
+    assert "projects" in out
+    assert "generated_at" in out

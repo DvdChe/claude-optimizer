@@ -248,3 +248,74 @@ def build_output(project_sessions, period, summary_only):
         "projects": projects_out,
         "_warnings": total_warnings,
     }
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Extract Claude Code session history for token usage audit"
+    )
+    parser.add_argument(
+        "--days", type=int, default=7,
+        help="Sessions from last N days (default: 7)"
+    )
+    parser.add_argument(
+        "--since", metavar="DATE",
+        help="Sessions since YYYY-MM-DD (overrides --days)"
+    )
+    parser.add_argument(
+        "--project", metavar="NAME",
+        help="Filter by project name (substring match)"
+    )
+    parser.add_argument(
+        "--summary-only", action="store_true",
+        help="Omit per-turn detail"
+    )
+    parser.add_argument(
+        "--out", metavar="FILE",
+        help="Write JSON to file instead of stdout"
+    )
+    parser.add_argument(
+        "--base-dir", type=Path, default=PROJECTS_DIR,
+        help="Override ~/.claude/projects/ path (default: %(default)s)"
+    )
+    args = parser.parse_args()
+
+    to_dt = datetime.now(timezone.utc)
+    if args.since:
+        from_dt = datetime.fromisoformat(args.since).replace(tzinfo=timezone.utc)
+    else:
+        from_dt = to_dt - timedelta(days=args.days)
+
+    period = {"from": from_dt.strftime("%Y-%m-%d"), "to": to_dt.strftime("%Y-%m-%d")}
+
+    projects = walk_projects(args.base_dir, args.project)
+    project_sessions = []
+
+    for project_name, project_path, jsonl_files in projects:
+        sessions = []
+        for filepath in jsonl_files:
+            session = parse_session(filepath)
+            if session is None:
+                continue
+            if not is_session_in_range(session, from_dt, to_dt):
+                continue
+            sessions.append(session)
+        if sessions:
+            project_sessions.append((project_name, project_path, sessions))
+
+    output = build_output(project_sessions, period, args.summary_only)
+
+    warnings = output.pop("_warnings", 0)
+    if warnings:
+        print(f"Warning: {warnings} malformed JSONL lines skipped", file=sys.stderr)
+
+    result = json.dumps(output, indent=2, default=str)
+
+    if args.out:
+        Path(args.out).write_text(result, encoding="utf-8")
+    else:
+        print(result)
+
+
+if __name__ == "__main__":
+    main()
